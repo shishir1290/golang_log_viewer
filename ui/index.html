@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Log Viewer</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div id="progress"></div>
+  <header class="app-header">
+    <button id="toggleSidebar" type="button" title="Toggle server folders">Folders</button>
+    <h1 id="brand">Log Viewer</h1>
+    <span id="files" title="">No file loaded</span>
+    <label class="chk"><input type="checkbox" id="mask" checked /> Hide secrets</label>
+    <label class="chk"><input type="checkbox" id="utc" /> UTC</label>
+    <button id="theme" type="button">Theme</button>
+    <button id="addLocal" type="button" hidden>Add local</button>
+    <button id="openLocal" type="button" class="primary">Open local file</button>
+    <input type="file" id="fileInput" multiple hidden />
+  </header>
+
+  <div id="shell">
+    <aside id="sidebar">
+      <div id="sbHead">
+        <input id="sbSearch" type="search" placeholder="Filter files & folders..." />
+        <button id="sbRefresh" type="button" title="Rescan folders">&#x21bb;</button>
+      </div>
+      <div id="sbMeta"></div>
+      <div id="sbTree"></div>
+    </aside>
+
+    <div id="workspace">
+      <section id="drop">
+        <div id="dropbox">
+          <h2>Select a log file from the left</h2>
+          <p>
+            Or drop any log file here &mdash; HTTP JSONL, generic JSON/JSONL, Nginx/Apache access logs,
+            logfmt, syslog, stack traces, or plain text (.log, .jsonl, .json, .txt, .out, .csv, .gz).
+          </p>
+          <button type="button" id="dropPick" class="primary">Choose local files</button>
+          <p id="dropNote">Server folders are scanned automatically, including nested subfolders.</p>
+        </div>
+      </section>
+
+      <section id="app" hidden>
+        <div id="stats"></div>
+        <div id="filters">
+          <span class="tabs">
+            <button type="button" id="tabList" class="on">Entries</button>
+            <button type="button" id="tabSum">Summary</button>
+          </span>
+          <button type="button" id="modeToggle" hidden>Log view</button>
+          <input id="q" type="search" placeholder="Search everything.  Press /   (prefix - to exclude, use quotes for phrases)" />
+          <select id="fLevel" aria-label="All levels" hidden></select>
+          <select id="fSource" aria-label="All sources" hidden></select>
+          <select id="fMethod" aria-label="All methods" hidden></select>
+          <select id="fStatus" aria-label="All status" hidden></select>
+          <select id="fUser" aria-label="All users" hidden></select>
+          <select id="fIp" aria-label="All IPs" hidden></select>
+          <select id="fFile" aria-label="All files" hidden></select>
+          <input id="from" type="datetime-local" step="1" title="From" />
+          <input id="to" type="datetime-local" step="1" title="To" />
+          <button type="button" id="reset">Reset</button>
+          <button type="button" id="csv">Export CSV</button>
+          <button type="button" id="jsonl">Export JSONL</button>
+        </div>
+
+        <div id="main">
+          <div id="left">
+            <div id="head" class="row"></div>
+            <div id="scroll" tabindex="0">
+              <div id="space"><div id="rows"></div></div>
+            </div>
+          </div>
+          <div id="summary" hidden></div>
+          <aside id="detail" hidden>
+            <div id="dhead">
+              <div id="dtitle"></div>
+              <button type="button" id="prev" title="Previous">&uarr;</button>
+              <button type="button" id="next" title="Next">&darr;</button>
+              <button type="button" id="close" title="Close (Esc)">&times;</button>
+            </div>
+            <div id="dbody"></div>
+          </aside>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <div id="toast" hidden></div>
+  <script src="./app.js"></script>
+</body>
+</html>
+
