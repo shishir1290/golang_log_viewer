@@ -719,19 +719,83 @@
     fillSelect("fFile", "All files", "file", countBy(state.all, (r) => r.file), "", state.names.length < 2);
   }
 
+  const DEFAULT_HTTP_COLS = [150, 58, 52, 260, 150, 120, 88];
+  const DEFAULT_LOG_COLS = [56, 150, 68, 150, 320];
+
+  function loadColWidths(mode) {
+    const def = mode === "http" ? DEFAULT_HTTP_COLS : DEFAULT_LOG_COLS;
+    try {
+      const saved = JSON.parse(localStorage.getItem(`logviewer-cols-${mode}`) || "null");
+      if (Array.isArray(saved) && saved.length === def.length && saved.every((n) => Number.isFinite(n) && n >= 40)) {
+        return saved;
+      }
+    } catch {}
+    return null;
+  }
+
+  function applyColWidths(mode, widths) {
+    const prop = mode === "http" ? "--http-cols" : "--log-cols";
+    const flexIdx = mode === "http" ? 3 : 4;
+    if (!widths) {
+      $("left").style.removeProperty(prop);
+      return;
+    }
+    const tpl = widths.map((w, i) => (i === flexIdx ? `minmax(${Math.round(w)}px, 1fr)` : `${Math.round(w)}px`)).join(" ");
+    $("left").style.setProperty(prop, tpl);
+  }
+
   function renderTable() {
     const { mode } = detectMode();
     const cols = mode === "http"
       ? [["time", "Time"], ["method", "Method"], ["status", "Code"], ["path", "Path"], ["user", "User"], ["ip", "IP"], ["latency", "Latency"]]
       : [["lineNo", "#"], ["time", "Time"], ["level", "Level"], ["source", "Source"], ["message", "Message"]];
+    applyColWidths(mode, loadColWidths(mode));
     const head = $("head");
     head.className = mode === "http" ? "row" : "row log-row";
-    head.innerHTML = cols.map(([k, lbl]) => `<div data-sort="${k}">${lbl}${state.sort.key === k ? (state.sort.dir > 0 ? " ▲" : " ▼") : ""}</div>`).join("");
+    head.innerHTML = cols.map(([k, lbl], idx) =>
+      `<div data-sort="${k}"><span>${lbl}${state.sort.key === k ? (state.sort.dir > 0 ? " ▲" : " ▼") : ""}</span><span class="col-resizer" data-col="${idx}" title="Drag to resize column (double-click to reset)"></span></div>`
+    ).join("");
     head.querySelectorAll("[data-sort]").forEach((d) => {
-      d.addEventListener("click", () => {
+      d.addEventListener("click", (e) => {
+        if (e.target.closest(".col-resizer")) return;
         const k = d.dataset.sort;
         state.sort = { key: k, dir: state.sort.key === k ? (state.sort.dir === 1 ? -1 : 1) : (k === "time" || k === "latency" || k === "level" ? -1 : 1) };
         applyFilters();
+      });
+    });
+    head.querySelectorAll(".col-resizer").forEach((handle) => {
+      const colIdx = Number(handle.dataset.col);
+      handle.addEventListener("dblclick", (e) => {
+        e.stopPropagation();
+        try { localStorage.removeItem(`logviewer-cols-${mode}`); } catch {}
+        applyColWidths(mode, null);
+      });
+      handle.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const cells = [...head.children];
+        const widths = cells.map((c) => Math.max(44, Math.round(c.getBoundingClientRect().width)));
+        const startX = e.clientX;
+        const startW = widths[colIdx];
+        handle.classList.add("active");
+        document.body.classList.add("resizing");
+        handle.setPointerCapture(e.pointerId);
+
+        const onMove = (ev) => {
+          widths[colIdx] = Math.max(44, Math.min(1200, Math.round(startW + (ev.clientX - startX))));
+          applyColWidths(mode, widths);
+        };
+        const onUp = () => {
+          handle.classList.remove("active");
+          document.body.classList.remove("resizing");
+          handle.removeEventListener("pointermove", onMove);
+          handle.removeEventListener("pointerup", onUp);
+          handle.removeEventListener("pointercancel", onUp);
+          try { localStorage.setItem(`logviewer-cols-${mode}`, JSON.stringify(widths)); } catch {}
+        };
+        handle.addEventListener("pointermove", onMove);
+        handle.addEventListener("pointerup", onUp);
+        handle.addEventListener("pointercancel", onUp);
       });
     });
     renderVisibleRows();
@@ -777,9 +841,15 @@
 
   function renderDetail() {
     const panel = $("detail");
+    const resizer = $("detailResizer");
     const entry = state.selected;
-    if (!entry) { panel.hidden = true; return; }
+    if (!entry) {
+      panel.hidden = true;
+      if (resizer) resizer.hidden = true;
+      return;
+    }
     panel.hidden = false;
+    if (resizer) resizer.hidden = false;
 
     const isHttp = entry.format === "http-json" || entry.format === "access" || !!(entry.method && entry.path);
     const safe = safeRaw(entry.raw, state.mask);
@@ -1320,6 +1390,96 @@
     }
   });
 
+  function initResizers() {
+    const root = document.documentElement;
+    const clampSidebar = (w) => Math.max(180, Math.min(Math.floor(window.innerWidth * 0.75), Math.round(w)));
+    const clampDetail = (w) => {
+      const mainW = $("main")?.clientWidth || window.innerWidth;
+      return Math.max(260, Math.min(Math.floor(mainW * 0.8), Math.round(w)));
+    };
+
+    try {
+      const sw = Number(localStorage.getItem("logviewer-sidebar-w"));
+      if (Number.isFinite(sw) && sw >= 180) root.style.setProperty("--sidebar-w", `${clampSidebar(sw)}px`);
+      const dw = Number(localStorage.getItem("logviewer-detail-w"));
+      if (Number.isFinite(dw) && dw >= 260) root.style.setProperty("--detail-w", `${clampDetail(dw)}px`);
+    } catch {}
+
+    const sbResizer = $("sidebarResizer");
+    if (sbResizer) {
+      sbResizer.addEventListener("dblclick", () => {
+        root.style.removeProperty("--sidebar-w");
+        try { localStorage.removeItem("logviewer-sidebar-w"); } catch {}
+      });
+      sbResizer.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        const startX = e.clientX;
+        const startW = $("sidebar").getBoundingClientRect().width;
+        let lastW = startW;
+        sbResizer.classList.add("active");
+        document.body.classList.add("resizing");
+        sbResizer.setPointerCapture(e.pointerId);
+
+        const onMove = (ev) => {
+          lastW = clampSidebar(startW + (ev.clientX - startX));
+          root.style.setProperty("--sidebar-w", `${lastW}px`);
+        };
+        const onUp = () => {
+          sbResizer.classList.remove("active");
+          document.body.classList.remove("resizing");
+          sbResizer.removeEventListener("pointermove", onMove);
+          sbResizer.removeEventListener("pointerup", onUp);
+          sbResizer.removeEventListener("pointercancel", onUp);
+          try { localStorage.setItem("logviewer-sidebar-w", String(lastW)); } catch {}
+        };
+        sbResizer.addEventListener("pointermove", onMove);
+        sbResizer.addEventListener("pointerup", onUp);
+        sbResizer.addEventListener("pointercancel", onUp);
+      });
+    }
+
+    const dtResizer = $("detailResizer");
+    if (dtResizer) {
+      dtResizer.addEventListener("dblclick", () => {
+        root.style.removeProperty("--detail-w");
+        try { localStorage.removeItem("logviewer-detail-w"); } catch {}
+      });
+      dtResizer.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        const startX = e.clientX;
+        const startW = $("detail").getBoundingClientRect().width;
+        let lastW = startW;
+        dtResizer.classList.add("active");
+        document.body.classList.add("resizing");
+        dtResizer.setPointerCapture(e.pointerId);
+
+        const onMove = (ev) => {
+          lastW = clampDetail(startW - (ev.clientX - startX));
+          root.style.setProperty("--detail-w", `${lastW}px`);
+        };
+        const onUp = () => {
+          dtResizer.classList.remove("active");
+          document.body.classList.remove("resizing");
+          dtResizer.removeEventListener("pointermove", onMove);
+          dtResizer.removeEventListener("pointerup", onUp);
+          dtResizer.removeEventListener("pointercancel", onUp);
+          try { localStorage.setItem("logviewer-detail-w", String(lastW)); } catch {}
+        };
+        dtResizer.addEventListener("pointermove", onMove);
+        dtResizer.addEventListener("pointerup", onUp);
+        dtResizer.addEventListener("pointercancel", onUp);
+      });
+    }
+
+    window.addEventListener("resize", () => {
+      const curSb = parseFloat(root.style.getPropertyValue("--sidebar-w"));
+      if (Number.isFinite(curSb)) root.style.setProperty("--sidebar-w", `${clampSidebar(curSb)}px`);
+      const curDt = parseFloat(root.style.getPropertyValue("--detail-w"));
+      if (Number.isFinite(curDt)) root.style.setProperty("--detail-w", `${clampDetail(curDt)}px`);
+    });
+  }
+
+  initResizers();
   void loadServerFileList();
 })();
 
